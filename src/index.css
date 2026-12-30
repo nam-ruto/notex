@@ -304,28 +304,64 @@ body,
 }
 
 /* Tables */
+.notex-editor .ProseMirror .tableWrapper {
+  margin: 1.1rem 0;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
 .notex-editor .ProseMirror table {
   border-collapse: collapse;
   width: 100%;
-  margin: 1rem 0;
-  overflow: hidden;
-  border-radius: 8px;
-  border: 1px solid var(--border);
+  margin: 0;
+  table-layout: auto;
+}
+
+.notex-editor .ProseMirror tr {
+  transition: background-color 120ms ease;
+}
+
+.notex-editor .ProseMirror tbody tr:hover {
+  background: color-mix(in srgb, var(--bg-sidebar) 65%, transparent);
 }
 
 .notex-editor .ProseMirror th,
 .notex-editor .ProseMirror td {
-  border: 1px solid var(--border);
-  padding: 0.55rem 0.75rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.85rem;
   text-align: left;
   vertical-align: top;
-  min-width: 80px;
+  min-width: 96px;
+  position: relative;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.notex-editor .ProseMirror tr > th:last-child,
+.notex-editor .ProseMirror tr > td:last-child {
+  border-right: none;
+}
+
+.notex-editor .ProseMirror tbody tr:last-child > td,
+.notex-editor .ProseMirror tr:last-child > th,
+.notex-editor .ProseMirror tr:last-child > td {
+  border-bottom: none;
 }
 
 .notex-editor .ProseMirror th {
   background: var(--bg-sidebar);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
+  color: var(--fg);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.notex-editor .ProseMirror th > p,
+.notex-editor .ProseMirror td > p {
+  margin: 0;
 }
 
 .notex-editor .ProseMirror .selectedCell::after {
@@ -333,12 +369,28 @@ body,
   position: absolute;
   inset: 0;
   background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
   pointer-events: none;
 }
 
-.notex-editor .ProseMirror td,
-.notex-editor .ProseMirror th {
-  position: relative;
+.notex-editor .ProseMirror .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -1px;
+  width: 4px;
+  background-color: var(--accent);
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.85;
+}
+
+.notex-editor .ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+
+.notex-editor .ProseMirror table[style*="width"] {
+  table-layout: fixed;
 }
 
 /* Images */

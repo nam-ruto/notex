@@ -20,6 +20,14 @@ import {
   ImagePlus,
   Undo2,
   Redo2,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  Rows3,
+  Columns3,
+  PanelTop,
+  Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Eraser } from 'lucide-react';
@@ -39,37 +47,57 @@ export function EditorToolbar({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const highlightBtnRef = useRef<HTMLDivElement>(null);
   const highlightMenuRef = useRef<HTMLDivElement>(null);
+  const tableBtnRef = useRef<HTMLButtonElement>(null);
+  const tableMenuRef = useRef<HTMLDivElement>(null);
 
   const [highlightMenuPos, setHighlightMenuPos] = useState<{ top: number; left: number } | null>(
     null,
   );
+  const [tableMenuPos, setTableMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [tableHover, setTableHover] = useState<{ rows: number; cols: number }>({
+    rows: 3,
+    cols: 3,
+  });
   const [lastHighlightColor, setLastHighlightColor] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!highlightMenuPos) return;
+    if (!highlightMenuPos && !tableMenuPos) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
-        highlightMenuRef.current?.contains(target) ||
-        highlightBtnRef.current?.contains(target)
+        highlightMenuPos &&
+        !highlightMenuRef.current?.contains(target) &&
+        !highlightBtnRef.current?.contains(target)
       ) {
-        return;
+        setHighlightMenuPos(null);
       }
-      setHighlightMenuPos(null);
+      if (
+        tableMenuPos &&
+        !tableMenuRef.current?.contains(target) &&
+        !tableBtnRef.current?.contains(target)
+      ) {
+        setTableMenuPos(null);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHighlightMenuPos(null);
+      if (e.key === 'Escape') {
+        setHighlightMenuPos(null);
+        setTableMenuPos(null);
+      }
     };
-    const onScroll = () => setHighlightMenuPos(null);
+    const onResize = () => {
+      setHighlightMenuPos(null);
+      setTableMenuPos(null);
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onScroll);
+    window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', onResize);
     };
-  }, [highlightMenuPos]);
+  }, [highlightMenuPos, tableMenuPos]);
 
   const editorState = useEditorState({
     editor,
@@ -117,6 +145,7 @@ export function EditorToolbar({
   };
 
   const toggleHighlightMenu = () => {
+    setTableMenuPos(null);
     if (highlightMenuPos) {
       setHighlightMenuPos(null);
       return;
@@ -126,6 +155,31 @@ export function EditorToolbar({
     const left = Math.min(rect.left, window.innerWidth - 216);
     setHighlightMenuPos({ top: rect.bottom + 6, left: Math.max(8, left) });
   };
+
+  const toggleTableMenu = () => {
+    setHighlightMenuPos(null);
+    if (tableMenuPos) {
+      setTableMenuPos(null);
+      return;
+    }
+    const rect = tableBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.min(rect.left, window.innerWidth - 196);
+    setTableHover({ rows: 3, cols: 3 });
+    setTableMenuPos({ top: rect.bottom + 6, left: Math.max(8, left) });
+  };
+
+  const insertSizedTable = (rows: number, cols: number) => {
+    setTableMenuPos(null);
+    editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
+  };
+
+  const tableBtn = (danger = false) =>
+    `inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium transition cursor-pointer shrink-0 ${
+      danger
+        ? 'text-danger hover:bg-danger/10'
+        : 'text-fg-muted hover:bg-bg-hover hover:text-fg'
+    }`;
 
   const activeSwatch =
     (editorState.highlight ? editorState.highlightColor : lastHighlightColor) ?? '#fef08a';
@@ -140,7 +194,8 @@ export function EditorToolbar({
   const Divider = () => <span className="mx-1 h-4 w-px bg-border shrink-0" />;
 
   return (
-    <div className="no-print flex items-center gap-0.5 overflow-x-auto border-b border-border bg-bg px-3 py-1.5">
+    <div className="no-print shrink-0">
+      <div className="flex items-center gap-0.5 overflow-x-auto border-b border-border bg-bg px-3 py-1.5">
       <button
         type="button"
         title="Undo (Cmd/Ctrl + Z)"
@@ -379,16 +434,57 @@ export function EditorToolbar({
         <Code2 className="h-3.5 w-3.5" />
       </button>
       <button
+        ref={tableBtnRef}
         type="button"
         title="Insert table"
         onMouseDown={keepFocus}
-        onClick={() =>
-          editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-        }
-        className={btn(editorState.table)}
+        onClick={toggleTableMenu}
+        className={btn(editorState.table || Boolean(tableMenuPos))}
       >
         <Table className="h-3.5 w-3.5" />
       </button>
+
+      {tableMenuPos && (
+        <div
+          ref={tableMenuRef}
+          style={{ top: tableMenuPos.top, left: tableMenuPos.left }}
+          className="fixed z-50 rounded-lg border border-border bg-bg-elevated p-2.5 shadow-xl"
+        >
+          <div className="mb-2 flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-fg">Insert table</span>
+            <span className="font-mono text-fg-subtle">
+              {tableHover.rows} × {tableHover.cols}
+            </span>
+          </div>
+          <div className="grid grid-cols-6 gap-1">
+            {Array.from({ length: 6 }, (_, r) =>
+              Array.from({ length: 6 }, (_, c) => {
+                const row = r + 1;
+                const col = c + 1;
+                const active = row <= tableHover.rows && col <= tableHover.cols;
+                return (
+                  <button
+                    key={`${row}-${col}`}
+                    type="button"
+                    onMouseDown={keepFocus}
+                    onMouseEnter={() => setTableHover({ rows: row, cols: col })}
+                    onClick={() => insertSizedTable(row, col)}
+                    className={`h-5 w-5 rounded-[4px] border transition cursor-pointer ${
+                      active
+                        ? 'border-accent bg-accent-soft'
+                        : 'border-border bg-bg-sidebar hover:border-border-strong'
+                    }`}
+                    aria-label={`Insert ${row} by ${col} table`}
+                  />
+                );
+              }),
+            )}
+          </div>
+          <p className="mt-2 text-[10px] text-fg-subtle">
+            Includes header row (GFM Markdown)
+          </p>
+        </div>
+      )}
       <button
         type="button"
         title="Horizontal rule"
@@ -433,6 +529,111 @@ export function EditorToolbar({
           }
         }}
       />
+      </div>
+
+      {/* Contextual Table Controls Bar */}
+      {editorState.table && (
+        <div className="flex items-center justify-between gap-2 overflow-x-auto border-b border-border bg-bg-sidebar px-3 py-1">
+          <div className="flex items-center gap-0.5 shrink-0">
+            <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+              Row
+            </span>
+            <button
+              type="button"
+              title="Insert row above"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().addRowBefore().run()}
+              className={tableBtn()}
+            >
+              <ArrowUpToLine className="h-3 w-3" />
+              <span className="hidden sm:inline">Above</span>
+            </button>
+            <button
+              type="button"
+              title="Insert row below"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().addRowAfter().run()}
+              className={tableBtn()}
+            >
+              <ArrowDownToLine className="h-3 w-3" />
+              <span className="hidden sm:inline">Below</span>
+            </button>
+            <button
+              type="button"
+              title="Delete row"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().deleteRow().run()}
+              className={tableBtn(true)}
+            >
+              <Rows3 className="h-3 w-3" />
+              <span className="hidden md:inline">Del row</span>
+            </button>
+
+            <Divider />
+
+            <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+              Col
+            </span>
+            <button
+              type="button"
+              title="Insert column left"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().addColumnBefore().run()}
+              className={tableBtn()}
+            >
+              <ArrowLeftToLine className="h-3 w-3" />
+              <span className="hidden sm:inline">Left</span>
+            </button>
+            <button
+              type="button"
+              title="Insert column right"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().addColumnAfter().run()}
+              className={tableBtn()}
+            >
+              <ArrowRightToLine className="h-3 w-3" />
+              <span className="hidden sm:inline">Right</span>
+            </button>
+            <button
+              type="button"
+              title="Delete column"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+              className={tableBtn(true)}
+            >
+              <Columns3 className="h-3 w-3" />
+              <span className="hidden md:inline">Del col</span>
+            </button>
+
+            <Divider />
+
+            <button
+              type="button"
+              title="Toggle header row"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().toggleHeaderRow().run()}
+              className={tableBtn()}
+            >
+              <PanelTop className="h-3 w-3" />
+              <span className="hidden sm:inline">Header</span>
+            </button>
+            <button
+              type="button"
+              title="Delete table"
+              onMouseDown={keepFocus}
+              onClick={() => editor.chain().focus().deleteTable().run()}
+              className={tableBtn(true)}
+            >
+              <Trash2 className="h-3 w-3" />
+              <span className="hidden sm:inline">Delete</span>
+            </button>
+          </div>
+
+          <span className="hidden lg:inline text-[10px] text-fg-subtle shrink-0">
+            Drag border to resize · Tab: next cell
+          </span>
+        </div>
+      )}
     </div>
   );
 }

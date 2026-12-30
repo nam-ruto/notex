@@ -8,6 +8,12 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import Image from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
 import { ColoredHighlight } from './ColoredHighlight';
+import {
+  applyTableWidthsToJson,
+  extractTableWidths,
+  getTableWidthsFromJson,
+  injectTableWidthsIntoMarkdown,
+} from '../../lib/tableWidths';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { common, createLowlight } from 'lowlight';
 import { useNoteStore } from '../../store/useNoteStore';
@@ -90,7 +96,11 @@ export function Editor({ jumpTarget }: EditorProps) {
         nested: true,
       }),
       Table.configure({
-        resizable: false,
+        resizable: true,
+        handleWidth: 6,
+        cellMinWidth: 60,
+        lastColumnResizable: true,
+        renderWrapper: true,
       }),
       TableRow,
       TableHeader,
@@ -105,7 +115,7 @@ export function Editor({ jumpTarget }: EditorProps) {
         placeholder: 'Start writing in Markdown…',
       }),
     ],
-    content: note?.body ?? '',
+    content: note?.body ? extractTableWidths(note.body).cleanMarkdown : '',
     contentType: 'markdown',
     editorProps: {
       attributes: {
@@ -165,7 +175,9 @@ export function Editor({ jumpTarget }: EditorProps) {
     },
     onUpdate: ({ editor: ed }) => {
       if (isSettingContentRef.current) return;
-      const md = ed.getMarkdown();
+      const baseMd = ed.getMarkdown();
+      const widths = getTableWidthsFromJson(ed.getJSON());
+      const md = injectTableWidthsIntoMarkdown(baseMd, widths);
       lastLoadedBodyRef.current = md;
       updateActiveBody(md);
     },
@@ -209,10 +221,24 @@ export function Editor({ jumpTarget }: EditorProps) {
       isSettingContentRef.current = true;
       lastLoadedPathRef.current = note.path;
       lastLoadedBodyRef.current = note.body;
-      editor.commands.setContent(note.body, {
-        emitUpdate: false,
-        contentType: 'markdown',
-      });
+      const { cleanMarkdown, widthsByTable } = extractTableWidths(note.body);
+      if (widthsByTable.size > 0) {
+        const manager = (editor.storage as { markdown?: { manager?: { parse: (s: string) => import('@tiptap/core').JSONContent } } }).markdown?.manager;
+        if (manager) {
+          const parsed = applyTableWidthsToJson(manager.parse(cleanMarkdown), widthsByTable);
+          editor.commands.setContent(parsed, { emitUpdate: false });
+        } else {
+          editor.commands.setContent(cleanMarkdown, {
+            emitUpdate: false,
+            contentType: 'markdown',
+          });
+        }
+      } else {
+        editor.commands.setContent(cleanMarkdown, {
+          emitUpdate: false,
+          contentType: 'markdown',
+        });
+      }
       isSettingContentRef.current = false;
       if (switchedNote && editorScrollRef.current) {
         editorScrollRef.current.scrollTop = 0;
