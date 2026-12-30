@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Notex — Lightweight, local-first Markdown note app."
+    />
+    <meta name="theme-color" content="#18181b" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Notex — Local-first Markdown Notes</title>
+    <script>
+      // Prevent flash of wrong theme before React mounts
+      (function () {
+        try {
+          var stored = localStorage.getItem('notex-theme');
+          var dark =
+            stored === 'dark' ||
+            (!stored || stored === 'system'
+              ? window.matchMedia('(prefers-color-scheme: dark)').matches
+              : false);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-bg text-fg antialiased selection:bg-accent/20 selection:text-fg">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
