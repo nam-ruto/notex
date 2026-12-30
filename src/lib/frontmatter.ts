@@ -1,7 +1,7 @@
 import { parse, stringify } from 'yaml';
 import type { NoteFrontmatter } from '../types/note';
 
-const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n\r?\n|\r?\n|$)/;
 
 export interface ParsedNoteContent {
   frontmatter: NoteFrontmatter;

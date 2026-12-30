@@ -36,7 +36,10 @@ export function Editor({ jumpTarget }: EditorProps) {
   const isSettingContentRef = useRef(false);
   const lastLoadedPathRef = useRef<string | null>(null);
   const lastLoadedBodyRef = useRef<string>('');
+  const wasSourceModeRef = useRef<boolean>(false);
   const editorScrollRef = useRef<HTMLDivElement>(null);
+
+  const normalizeBodyCompare = (s: string) => s.replace(/^\r?\n+/, '').replace(/\r\n/g, '\n');
 
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkInitial, setLinkInitial] = useState('');
@@ -189,12 +192,20 @@ export function Editor({ jumpTarget }: EditorProps) {
   // Sync editor content when switching notes, toggling back from source mode, or reloading from disk
   useEffect(() => {
     if (!editor || !note) return;
-    if (editorMode !== 'rich') return;
+
+    if (editorMode !== 'rich') {
+      wasSourceModeRef.current = true;
+      return;
+    }
 
     const switchedNote = lastLoadedPathRef.current !== note.path;
-    const externalUpdate = lastLoadedBodyRef.current !== note.body;
+    const returnedFromSource = wasSourceModeRef.current;
+    const externalUpdate =
+      normalizeBodyCompare(lastLoadedBodyRef.current) !== normalizeBodyCompare(note.body);
 
-    if (switchedNote || externalUpdate) {
+    wasSourceModeRef.current = false;
+
+    if (switchedNote || returnedFromSource || externalUpdate) {
       isSettingContentRef.current = true;
       lastLoadedPathRef.current = note.path;
       lastLoadedBodyRef.current = note.body;
