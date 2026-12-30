@@ -7,7 +7,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
-import Highlight from '@tiptap/extension-highlight';
+import { ColoredHighlight } from './ColoredHighlight';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { common, createLowlight } from 'lowlight';
 import { useNoteStore } from '../../store/useNoteStore';
@@ -95,8 +95,8 @@ export function Editor({ jumpTarget }: EditorProps) {
       TableRow,
       TableHeader,
       TableCell,
-      Highlight.configure({
-        multicolor: false,
+      ColoredHighlight.configure({
+        multicolor: true,
       }),
       Image.configure({
         allowBase64: true,

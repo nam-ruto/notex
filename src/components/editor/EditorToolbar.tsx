@@ -21,7 +21,9 @@ import {
   Undo2,
   Redo2,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Eraser } from 'lucide-react';
+import { HIGHLIGHT_COLORS } from './ColoredHighlight';
 
 interface EditorToolbarProps {
   editor: Editor | null;
@@ -35,6 +37,39 @@ export function EditorToolbar({
   onPromptLink,
 }: EditorToolbarProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const highlightBtnRef = useRef<HTMLDivElement>(null);
+  const highlightMenuRef = useRef<HTMLDivElement>(null);
+
+  const [highlightMenuPos, setHighlightMenuPos] = useState<{ top: number; left: number } | null>(
+    null,
+  );
+  const [lastHighlightColor, setLastHighlightColor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightMenuPos) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        highlightMenuRef.current?.contains(target) ||
+        highlightBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setHighlightMenuPos(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHighlightMenuPos(null);
+    };
+    const onScroll = () => setHighlightMenuPos(null);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [highlightMenuPos]);
 
   const editorState = useEditorState({
     editor,
@@ -52,6 +87,7 @@ export function EditorToolbar({
         underline: ed.isActive('underline'),
         strike: ed.isActive('strike'),
         highlight: ed.isActive('highlight'),
+        highlightColor: (ed.getAttributes('highlight').color as string | null | undefined) ?? null,
         code: ed.isActive('code'),
         bulletList: ed.isActive('bulletList'),
         orderedList: ed.isActive('orderedList'),
@@ -69,6 +105,30 @@ export function EditorToolbar({
   const keepFocus = (e: React.MouseEvent) => {
     e.preventDefault();
   };
+
+  const applyHighlightColor = (color: string | null) => {
+    setLastHighlightColor(color);
+    setHighlightMenuPos(null);
+    if (color) {
+      editor.chain().focus().setHighlight({ color }).run();
+    } else {
+      editor.chain().focus().setHighlight().run();
+    }
+  };
+
+  const toggleHighlightMenu = () => {
+    if (highlightMenuPos) {
+      setHighlightMenuPos(null);
+      return;
+    }
+    const rect = highlightBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.min(rect.left, window.innerWidth - 216);
+    setHighlightMenuPos({ top: rect.bottom + 6, left: Math.max(8, left) });
+  };
+
+  const activeSwatch =
+    (editorState.highlight ? editorState.highlightColor : lastHighlightColor) ?? '#fef08a';
 
   const btn = (active: boolean, disabled = false) =>
     `inline-flex h-7 w-7 items-center justify-center rounded-md transition cursor-pointer shrink-0 ${
@@ -170,15 +230,94 @@ export function EditorToolbar({
       >
         <Strikethrough className="h-3.5 w-3.5" />
       </button>
-      <button
-        type="button"
-        title="Highlight"
-        onMouseDown={keepFocus}
-        onClick={() => editor.chain().focus().toggleHighlight().run()}
-        className={btn(editorState.highlight)}
-      >
-        <Highlighter className="h-3.5 w-3.5" />
-      </button>
+      <div ref={highlightBtnRef} className="flex items-center shrink-0">
+        <button
+          type="button"
+          title="Highlight (click arrow for colors)"
+          onMouseDown={keepFocus}
+          onClick={() => {
+            if (editorState.highlight) {
+              editor.chain().focus().unsetHighlight().run();
+            } else if (lastHighlightColor) {
+              editor.chain().focus().setHighlight({ color: lastHighlightColor }).run();
+            } else {
+              editor.chain().focus().toggleHighlight().run();
+            }
+          }}
+          className={`inline-flex h-7 w-7 flex-col items-center justify-center rounded-l-md transition cursor-pointer shrink-0 ${
+            editorState.highlight
+              ? 'bg-accent-soft text-accent'
+              : 'text-fg-muted hover:bg-bg-hover hover:text-fg'
+          }`}
+        >
+          <Highlighter className="h-3.5 w-3.5" />
+          <span
+            className="mt-0.5 h-[3px] w-3.5 rounded-full border border-black/10"
+            style={{ backgroundColor: activeSwatch }}
+          />
+        </button>
+        <button
+          type="button"
+          title="Choose highlight color"
+          onMouseDown={keepFocus}
+          onClick={toggleHighlightMenu}
+          className={`inline-flex h-7 w-4 items-center justify-center rounded-r-md transition cursor-pointer shrink-0 ${
+            highlightMenuPos || editorState.highlight
+              ? 'bg-accent-soft text-accent'
+              : 'text-fg-subtle hover:bg-bg-hover hover:text-fg'
+          }`}
+          aria-label="Choose highlight color"
+        >
+          <ChevronDown className="h-3 w-3" />
+        </button>
+      </div>
+
+      {highlightMenuPos && (
+        <div
+          ref={highlightMenuRef}
+          style={{ top: highlightMenuPos.top, left: highlightMenuPos.left }}
+          className="fixed z-50 rounded-lg border border-border bg-bg-elevated p-2 shadow-xl"
+        >
+          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle px-0.5">
+            Highlight color
+          </div>
+          <div className="flex items-center gap-1.5">
+            {HIGHLIGHT_COLORS.map((c) => {
+              const isSelected =
+                editorState.highlight &&
+                (editorState.highlightColor ?? null) === c.value;
+              return (
+                <button
+                  key={c.name}
+                  type="button"
+                  title={c.name}
+                  onMouseDown={keepFocus}
+                  onClick={() => applyHighlightColor(c.value)}
+                  className={`h-6 w-6 rounded-full border transition hover:scale-110 cursor-pointer ${
+                    isSelected
+                      ? 'border-accent ring-2 ring-accent/40'
+                      : 'border-black/15 dark:border-white/20'
+                  }`}
+                  style={{ backgroundColor: c.swatch }}
+                  aria-label={`Highlight ${c.name}`}
+                />
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onMouseDown={keepFocus}
+            onClick={() => {
+              setHighlightMenuPos(null);
+              editor.chain().focus().unsetHighlight().run();
+            }}
+            className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-fg-muted hover:bg-bg-hover hover:text-fg cursor-pointer"
+          >
+            <Eraser className="h-3 w-3" />
+            Remove highlight
+          </button>
+        </div>
+      )}
       <button
         type="button"
         title="Inline code"

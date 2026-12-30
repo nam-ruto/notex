@@ -177,6 +177,10 @@ body,
   padding: 0.05em 0.2em;
 }
 
+.notex-editor .ProseMirror mark[data-color] {
+  color: #18181b !important;
+}
+
 .notex-editor .ProseMirror code {
   font-family: var(--font-mono);
   font-size: 0.875em;

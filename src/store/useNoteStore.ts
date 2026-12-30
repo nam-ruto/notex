@@ -38,6 +38,34 @@ const searchIndex = new NoteSearchIndex();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 const ACTIVE_NOTE_KEY = 'notex-active-note';
 const THEME_KEY = 'notex-theme';
+const FOLDER_ORDER_PREFIX = 'notex-folder-order:';
+
+type FolderOrderMap = Record<string, string[]>;
+
+function getFolderOrderKey(mode: StorageMode, vaultName: string): string {
+  return `${FOLDER_ORDER_PREFIX}${mode}:${vaultName}`;
+}
+
+function loadFolderOrder(mode: StorageMode, vaultName: string): FolderOrderMap {
+  try {
+    const raw = localStorage.getItem(getFolderOrderKey(mode, vaultName));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as FolderOrderMap)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFolderOrder(mode: StorageMode, vaultName: string, order: FolderOrderMap): void {
+  try {
+    localStorage.setItem(getFolderOrderKey(mode, vaultName), JSON.stringify(order));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function getInitialTheme(): ThemeMode {
   try {
@@ -69,6 +97,7 @@ interface NoteStoreState {
 
   notes: NoteFile[];
   folders: string[];
+  folderOrder: FolderOrderMap;
   activePath: string | null;
   expandedFolders: Record<string, boolean>;
 
@@ -118,6 +147,13 @@ interface NoteStoreState {
   createFolder: (parent?: string, name?: string) => Promise<void>;
   renameFolder: (oldPath: string, newName: string) => Promise<void>;
   deleteFolder: (path: string) => Promise<void>;
+  reorderFolder: (
+    parentPath: string,
+    sourcePath: string,
+    targetPath: string,
+    position: 'before' | 'after',
+    allSiblingPaths: string[],
+  ) => void;
   toggleFolderExpanded: (path: string) => void;
 
   setEditorMode: (mode: EditorMode) => void;
@@ -146,6 +182,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
 
   notes: [],
   folders: [],
+  folderOrder: {},
   activePath: null,
   expandedFolders: { Ideas: true, Daily: true },
 
@@ -192,6 +229,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
             pendingLocalHandle: null,
             notes: snapshot.notes,
             folders: snapshot.folders,
+            folderOrder: loadFolderOrder('local', snapshot.vaultName),
             activePath: active,
             isLoading: false,
             saveStatus: 'saved',
@@ -217,6 +255,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
         vaultName: snapshot.vaultName,
         notes: snapshot.notes,
         folders: snapshot.folders,
+        folderOrder: loadFolderOrder('browser', snapshot.vaultName),
         activePath: active,
         isLoading: false,
         saveStatus: 'saved',
@@ -241,6 +280,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
       vaultName: snapshot.vaultName,
       notes: snapshot.notes,
       folders: snapshot.folders,
+      folderOrder: loadFolderOrder('browser', snapshot.vaultName),
       activePath: active,
       isLoading: false,
       saveStatus: 'saved',
@@ -274,6 +314,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
         pendingLocalHandle: null,
         notes: snapshot.notes,
         folders: snapshot.folders,
+        folderOrder: loadFolderOrder('local', snapshot.vaultName),
         activePath: active,
         isLoading: false,
         saveStatus: 'saved',
@@ -315,6 +356,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
         pendingLocalHandle: null,
         notes: snapshot.notes,
         folders: snapshot.folders,
+        folderOrder: loadFolderOrder('local', snapshot.vaultName),
         activePath: active,
         isLoading: false,
         saveStatus: 'saved',
@@ -763,9 +805,19 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
         ? `${newPath}${active.slice(oldNorm.length)}`
         : active;
 
+    const nextOrder: FolderOrderMap = {};
+    for (const [key, list] of Object.entries(get().folderOrder)) {
+      const nextKey = isChildPath(oldNorm, key) ? `${newPath}${key.slice(oldNorm.length)}` : key;
+      nextOrder[nextKey] = list.map((item) =>
+        isChildPath(oldNorm, item) ? `${newPath}${item.slice(oldNorm.length)}` : item,
+      );
+    }
+    saveFolderOrder(get().storageMode, get().vaultName, nextOrder);
+
     set({
       notes: nextNotes,
       folders: nextFolders,
+      folderOrder: nextOrder,
       activePath: nextActive,
     });
   },
@@ -775,6 +827,13 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
     await get().adapter.deleteFolder(norm);
     const nextNotes = get().notes.filter((n) => !isChildPath(norm, n.path));
     const nextFolders = get().folders.filter((f) => !isChildPath(norm, f));
+    const nextOrder: FolderOrderMap = {};
+    for (const [key, list] of Object.entries(get().folderOrder)) {
+      if (isChildPath(norm, key)) continue;
+      nextOrder[key] = list.filter((item) => !isChildPath(norm, item));
+    }
+    saveFolderOrder(get().storageMode, get().vaultName, nextOrder);
+
     searchIndex.rebuild(nextNotes);
     const active = get().activePath;
     const nextActive =
@@ -782,9 +841,26 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
     set({
       notes: nextNotes,
       folders: nextFolders,
+      folderOrder: nextOrder,
       activePath: nextActive,
     });
     get().addToast(`Deleted folder "${getBaseName(norm)}"`, 'info');
+  },
+
+  reorderFolder: (parentPath, sourcePath, targetPath, position, allSiblingPaths) => {
+    if (sourcePath === targetPath) return;
+    const siblings = allSiblingPaths.filter((p) => p !== sourcePath);
+    const targetIdx = siblings.indexOf(targetPath);
+    if (targetIdx === -1) return;
+    const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+    siblings.splice(insertIdx, 0, sourcePath);
+
+    const nextOrder: FolderOrderMap = {
+      ...get().folderOrder,
+      [parentPath]: siblings,
+    };
+    saveFolderOrder(get().storageMode, get().vaultName, nextOrder);
+    set({ folderOrder: nextOrder });
   },
 
   toggleFolderExpanded: (path: string) => {

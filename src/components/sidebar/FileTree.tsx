@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   ChevronDown,
@@ -26,6 +26,7 @@ interface TreeNode {
 export function FileTree() {
   const notes = useNoteStore((s) => s.notes);
   const folders = useNoteStore((s) => s.folders);
+  const folderOrder = useNoteStore((s) => s.folderOrder);
   const activePath = useNoteStore((s) => s.activePath);
   const expandedFolders = useNoteStore((s) => s.expandedFolders);
   const selectNote = useNoteStore((s) => s.selectNote);
@@ -38,9 +39,15 @@ export function FileTree() {
   const togglePinNote = useNoteStore((s) => s.togglePinNote);
   const renameFolder = useNoteStore((s) => s.renameFolder);
   const deleteFolder = useNoteStore((s) => s.deleteFolder);
+  const reorderFolder = useNoteStore((s) => s.reorderFolder);
   const moveNote = useNoteStore((s) => s.moveNote);
 
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
+  const [folderDropIndicator, setFolderDropIndicator] = useState<{
+    path: string;
+    position: 'before' | 'after';
+  } | null>(null);
+  const draggedFolderRef = useRef<string | null>(null);
   const [modal, setModal] = useState<{
     type: 'rename-note' | 'delete-note' | 'rename-folder' | 'delete-folder' | 'new-folder';
     target: string;
@@ -98,10 +105,32 @@ export function FileTree() {
     return map;
   }, [notes, folders]);
 
-  const handleDropOnFolder = (e: React.DragEvent, targetFolder: string) => {
+  const handleDropOnFolder = (
+    e: React.DragEvent,
+    targetFolder: string,
+    parentFolder?: string,
+    siblingPaths?: string[],
+  ) => {
     e.preventDefault();
     e.stopPropagation();
     setDragOverFolder(null);
+
+    const draggedFolder =
+      draggedFolderRef.current || e.dataTransfer.getData('text/notex-folder');
+    if (draggedFolder && parentFolder !== undefined && siblingPaths) {
+      const indicator = folderDropIndicator;
+      setFolderDropIndicator(null);
+      draggedFolderRef.current = null;
+      if (getParentPath(draggedFolder) === parentFolder && draggedFolder !== targetFolder) {
+        const position =
+          indicator?.path === targetFolder ? indicator.position : 'after';
+        reorderFolder(parentFolder, draggedFolder, targetFolder, position, siblingPaths);
+      }
+      return;
+    }
+
+    setFolderDropIndicator(null);
+    draggedFolderRef.current = null;
     const notePath = e.dataTransfer.getData('text/notex-path');
     if (notePath) {
       void moveNote(notePath, targetFolder);
@@ -112,31 +141,73 @@ export function FileTree() {
     const node = treeByFolder.get(folderPath);
     if (!node) return null;
 
-    const childFolders = Array.from(node.folders.entries()).sort((a, b) =>
-      a[0].localeCompare(b[0]),
-    );
+    const savedOrder = folderOrder[folderPath] ?? [];
+    const orderMap = new Map(savedOrder.map((p, i) => [p, i]));
+
+    const childFolders = Array.from(node.folders.entries()).sort((a, b) => {
+      const ai = orderMap.get(a[1]);
+      const bi = orderMap.get(b[1]);
+      if (ai !== undefined && bi !== undefined) return ai - bi;
+      if (ai !== undefined) return -1;
+      if (bi !== undefined) return 1;
+      return a[0].localeCompare(b[0]);
+    });
+
+    const siblingPaths = childFolders.map(([, p]) => p);
 
     return (
       <>
         {childFolders.map(([name, fullPath]) => {
           const isOpen = expandedFolders[fullPath] ?? true;
-          const isDragOver = dragOverFolder === fullPath;
+          const isNoteDragOver = dragOverFolder === fullPath && !draggedFolderRef.current;
+          const dropPos =
+            folderDropIndicator?.path === fullPath ? folderDropIndicator.position : null;
 
           return (
             <div key={fullPath}>
               <div
+                draggable
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  draggedFolderRef.current = fullPath;
+                  e.dataTransfer.setData('text/notex-folder', fullPath);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragEnd={() => {
+                  draggedFolderRef.current = null;
+                  setFolderDropIndicator(null);
+                  setDragOverFolder(null);
+                }}
                 style={{ paddingLeft: `${depth * 14 + 8}px` }}
                 onClick={() => toggleFolderExpanded(fullPath)}
                 onDragOver={(e) => {
                   e.preventDefault();
-                  setDragOverFolder(fullPath);
+                  e.stopPropagation();
+                  const dragging = draggedFolderRef.current;
+                  if (dragging) {
+                    if (dragging !== fullPath && getParentPath(dragging) === folderPath) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      setFolderDropIndicator({ path: fullPath, position: pos });
+                      e.dataTransfer.dropEffect = 'move';
+                    }
+                  } else {
+                    setDragOverFolder(fullPath);
+                  }
                 }}
                 onDragLeave={() => {
                   if (dragOverFolder === fullPath) setDragOverFolder(null);
+                  if (folderDropIndicator?.path === fullPath) setFolderDropIndicator(null);
                 }}
-                onDrop={(e) => handleDropOnFolder(e, fullPath)}
-                className={`group flex items-center gap-1.5 rounded-md py-1 pr-1.5 text-[13px] transition cursor-pointer select-none ${
-                  isDragOver
+                onDrop={(e) => handleDropOnFolder(e, fullPath, folderPath, siblingPaths)}
+                className={`group flex items-center gap-1.5 rounded-md py-1 pr-1.5 text-[13px] transition cursor-pointer select-none border-t-2 border-b-2 ${
+                  dropPos === 'before'
+                    ? 'border-t-accent border-b-transparent'
+                    : dropPos === 'after'
+                      ? 'border-b-accent border-t-transparent'
+                      : 'border-t-transparent border-b-transparent'
+                } ${
+                  isNoteDragOver
                     ? 'bg-accent-soft text-accent'
                     : 'text-fg-muted hover:bg-bg-hover hover:text-fg'
                 }`}
@@ -273,9 +344,13 @@ export function FileTree() {
       className="flex-1 overflow-y-auto px-2 py-2"
       onDragOver={(e) => {
         e.preventDefault();
-        setDragOverFolder('');
+        if (!draggedFolderRef.current) {
+          setDragOverFolder('');
+        }
       }}
-      onDragLeave={() => setDragOverFolder(null)}
+      onDragLeave={() => {
+        setDragOverFolder(null);
+      }}
       onDrop={(e) => handleDropOnFolder(e, '')}
     >
       {/* Pinned */}
