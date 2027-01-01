@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { NoteFile } from '../../types/note';
 import { useNoteStore } from '../../store/useNoteStore';
-import { getBaseName, getParentPath } from '../../lib/path';
+import { getBaseName, getParentPath, isChildPath } from '../../lib/path';
 import { getNoteTitle } from '../../lib/markdown';
 import { ConfirmModal } from '../modals/ConfirmModal';
 
@@ -38,6 +38,7 @@ export function FileTree() {
   const duplicateNote = useNoteStore((s) => s.duplicateNote);
   const togglePinNote = useNoteStore((s) => s.togglePinNote);
   const renameFolder = useNoteStore((s) => s.renameFolder);
+  const moveFolder = useNoteStore((s) => s.moveFolder);
   const deleteFolder = useNoteStore((s) => s.deleteFolder);
   const reorderFolder = useNoteStore((s) => s.reorderFolder);
   const moveNote = useNoteStore((s) => s.moveNote);
@@ -45,7 +46,7 @@ export function FileTree() {
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [folderDropIndicator, setFolderDropIndicator] = useState<{
     path: string;
-    position: 'before' | 'after';
+    position: 'before' | 'inside' | 'after';
   } | null>(null);
   const draggedFolderRef = useRef<string | null>(null);
   const [modal, setModal] = useState<{
@@ -117,14 +118,41 @@ export function FileTree() {
 
     const draggedFolder =
       draggedFolderRef.current || e.dataTransfer.getData('text/notex-folder');
-    if (draggedFolder && parentFolder !== undefined && siblingPaths) {
+    if (draggedFolder) {
       const indicator = folderDropIndicator;
       setFolderDropIndicator(null);
       draggedFolderRef.current = null;
-      if (getParentPath(draggedFolder) === parentFolder && draggedFolder !== targetFolder) {
-        const position =
-          indicator?.path === targetFolder ? indicator.position : 'after';
-        reorderFolder(parentFolder, draggedFolder, targetFolder, position, siblingPaths);
+
+      // Dropped onto root area
+      if (targetFolder === '') {
+        if (getParentPath(draggedFolder) !== '') {
+          void moveFolder(draggedFolder, '');
+        }
+        return;
+      }
+
+      if (draggedFolder === targetFolder || isChildPath(draggedFolder, targetFolder)) {
+        return;
+      }
+
+      const isSameParent =
+        parentFolder !== undefined && getParentPath(draggedFolder) === parentFolder;
+
+      if (
+        isSameParent &&
+        siblingPaths &&
+        indicator?.path === targetFolder &&
+        (indicator.position === 'before' || indicator.position === 'after')
+      ) {
+        reorderFolder(
+          parentFolder,
+          draggedFolder,
+          targetFolder,
+          indicator.position,
+          siblingPaths,
+        );
+      } else {
+        void moveFolder(draggedFolder, targetFolder);
       }
       return;
     }
@@ -185,12 +213,21 @@ export function FileTree() {
                   e.stopPropagation();
                   const dragging = draggedFolderRef.current;
                   if (dragging) {
-                    if (dragging !== fullPath && getParentPath(dragging) === folderPath) {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-                      setFolderDropIndicator({ path: fullPath, position: pos });
-                      e.dataTransfer.dropEffect = 'move';
+                    if (dragging === fullPath || isChildPath(dragging, fullPath)) {
+                      setFolderDropIndicator(null);
+                      return;
                     }
+                    const isSameParent = getParentPath(dragging) === folderPath;
+                    if (isSameParent) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const relY = (e.clientY - rect.top) / rect.height;
+                      const pos: 'before' | 'inside' | 'after' =
+                        relY < 0.25 ? 'before' : relY > 0.75 ? 'after' : 'inside';
+                      setFolderDropIndicator({ path: fullPath, position: pos });
+                    } else {
+                      setFolderDropIndicator({ path: fullPath, position: 'inside' });
+                    }
+                    e.dataTransfer.dropEffect = 'move';
                   } else {
                     setDragOverFolder(fullPath);
                   }
@@ -207,7 +244,7 @@ export function FileTree() {
                       ? 'border-b-accent border-t-transparent'
                       : 'border-t-transparent border-b-transparent'
                 } ${
-                  isNoteDragOver
+                  isNoteDragOver || dropPos === 'inside'
                     ? 'bg-accent-soft text-accent'
                     : 'text-fg-muted hover:bg-bg-hover hover:text-fg'
                 }`}
@@ -344,7 +381,8 @@ export function FileTree() {
       className="flex-1 overflow-y-auto px-2 py-2"
       onDragOver={(e) => {
         e.preventDefault();
-        if (!draggedFolderRef.current) {
+        const dragging = draggedFolderRef.current;
+        if (!dragging || getParentPath(dragging) !== '') {
           setDragOverFolder('');
         }
       }}

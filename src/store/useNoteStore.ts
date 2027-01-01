@@ -147,6 +147,7 @@ interface NoteStoreState {
 
   createFolder: (parent?: string, name?: string) => Promise<void>;
   renameFolder: (oldPath: string, newName: string) => Promise<void>;
+  moveFolder: (oldPath: string, targetParent: string) => Promise<void>;
   deleteFolder: (path: string) => Promise<void>;
   reorderFolder: (
     parentPath: string,
@@ -823,6 +824,116 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
       folderOrder: nextOrder,
       activePath: nextActive,
     });
+    if (nextActive && nextActive !== active) {
+      localStorage.setItem(ACTIVE_NOTE_KEY, nextActive);
+    }
+  },
+
+  moveFolder: async (oldPath: string, targetParent: string) => {
+    const oldNorm = normalizePath(oldPath);
+    const targetNorm = normalizePath(targetParent);
+    if (!oldNorm) return;
+
+    // Prevent moving into itself or its own descendant
+    if (targetNorm && isChildPath(oldNorm, targetNorm)) {
+      get().addToast('Cannot move a folder into itself or its subfolder.', 'warning');
+      return;
+    }
+
+    const oldParent = getParentPath(oldNorm);
+    if (oldParent === targetNorm) return;
+
+    const folderName = getBaseName(oldNorm);
+    const newPath = joinPath(targetNorm, folderName);
+
+    const conflict = get().folders.some(
+      (f) => f.toLowerCase() === newPath.toLowerCase() && f !== oldNorm,
+    );
+    if (conflict) {
+      get().addToast(
+        `A folder named "${folderName}" already exists in ${targetNorm || 'root'}.`,
+        'warning',
+      );
+      return;
+    }
+
+    await get().flushSave();
+    try {
+      await get().adapter.renameFolder(oldNorm, newPath);
+    } catch (err) {
+      console.error('Failed to move folder:', err);
+      get().addToast('Could not move folder.', 'error');
+      return;
+    }
+
+    const nextNotes = get().notes.map((n) => {
+      if (isChildPath(oldNorm, n.path)) {
+        const updatedPath = `${newPath}${n.path.slice(oldNorm.length)}`;
+        return buildNoteFile(updatedPath, n.raw, n.lastModified);
+      }
+      return n;
+    });
+
+    const folderSet = new Set<string>();
+    for (const f of get().folders) {
+      if (isChildPath(oldNorm, f)) {
+        folderSet.add(`${newPath}${f.slice(oldNorm.length)}`);
+      } else {
+        folderSet.add(f);
+      }
+    }
+    folderSet.add(newPath);
+    if (targetNorm) {
+      let cur = targetNorm;
+      while (cur) {
+        folderSet.add(cur);
+        cur = getParentPath(cur);
+      }
+    }
+    const nextFolders = Array.from(folderSet).sort((a, b) => a.localeCompare(b));
+
+    searchIndex.rebuild(nextNotes);
+    const active = get().activePath;
+    const nextActive =
+      active && isChildPath(oldNorm, active)
+        ? `${newPath}${active.slice(oldNorm.length)}`
+        : active;
+    if (nextActive && nextActive !== active) {
+      localStorage.setItem(ACTIVE_NOTE_KEY, nextActive);
+    }
+
+    const nextOrder: FolderOrderMap = {};
+    for (const [key, list] of Object.entries(get().folderOrder)) {
+      const nextKey = key && isChildPath(oldNorm, key)
+        ? `${newPath}${key.slice(oldNorm.length)}`
+        : key;
+      nextOrder[nextKey] = list
+        .filter((item) => item !== oldNorm)
+        .map((item) =>
+          isChildPath(oldNorm, item) ? `${newPath}${item.slice(oldNorm.length)}` : item,
+        );
+    }
+    saveFolderOrder(get().storageMode, get().vaultName, nextOrder);
+
+    const nextExpanded: Record<string, boolean> = {};
+    for (const [key, val] of Object.entries(get().expandedFolders)) {
+      const nextKey = isChildPath(oldNorm, key)
+        ? `${newPath}${key.slice(oldNorm.length)}`
+        : key;
+      nextExpanded[nextKey] = val;
+    }
+    if (targetNorm) {
+      nextExpanded[targetNorm] = true;
+    }
+
+    set({
+      notes: nextNotes,
+      folders: nextFolders,
+      folderOrder: nextOrder,
+      expandedFolders: nextExpanded,
+      activePath: nextActive,
+    });
+    get().addToast(`Moved "${folderName}" to ${targetNorm || 'root'}`, 'info');
   },
 
   deleteFolder: async (path: string) => {
