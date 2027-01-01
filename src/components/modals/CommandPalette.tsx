@@ -13,6 +13,8 @@ import {
   PanelLeft,
   PanelRight,
   Database,
+  Keyboard,
+  Mic,
 } from 'lucide-react';
 import { useNoteStore } from '../../store/useNoteStore';
 import { getNoteTitle, stripMarkdownPreview } from '../../lib/markdown';
@@ -48,6 +50,7 @@ export function CommandPalette() {
   const setTheme = useNoteStore((s) => s.setTheme);
   const setSidebarOpen = useNoteStore((s) => s.setSidebarOpen);
   const setInspectorOpen = useNoteStore((s) => s.setInspectorOpen);
+  const setShortcutsModalOpen = useNoteStore((s) => s.setShortcutsModalOpen);
   const addToast = useNoteStore((s) => s.addToast);
 
   const [query, setQuery] = useState('');
@@ -119,6 +122,24 @@ export function CommandPalette() {
         group: 'Actions',
         icon: <PanelRight className="h-4 w-4 text-fg-muted" />,
         run: () => setInspectorOpen(!inspectorOpen),
+      },
+      {
+        id: 'action-speech',
+        label: 'Toggle voice-to-text dictation',
+        subtitle: 'Shortcut: Option/Alt + M',
+        group: 'Actions',
+        icon: <Mic className="h-4 w-4 text-fg-muted" />,
+        run: () => {
+          window.dispatchEvent(new CustomEvent('notex:toggle-speech'));
+        },
+      },
+      {
+        id: 'action-shortcuts',
+        label: 'Keyboard shortcuts',
+        subtitle: 'Shortcut: Option/Alt + ?',
+        group: 'Actions',
+        icon: <Keyboard className="h-4 w-4 text-fg-muted" />,
+        run: () => setShortcutsModalOpen(true),
       },
       {
         id: 'action-zip',
@@ -193,6 +214,7 @@ export function CommandPalette() {
     setTheme,
     setSidebarOpen,
     setInspectorOpen,
+    setShortcutsModalOpen,
     addToast,
   ]);
 

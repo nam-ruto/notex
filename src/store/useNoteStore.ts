@@ -111,6 +111,7 @@ interface NoteStoreState {
   sidebarTab: SidebarTab;
   inspectorOpen: boolean;
   commandPaletteOpen: boolean;
+  shortcutsModalOpen: boolean;
   searchQuery: string;
   searchResults: SearchResult[];
   activeTag: string | null;
@@ -162,6 +163,7 @@ interface NoteStoreState {
   setSidebarTab: (tab: SidebarTab) => void;
   setInspectorOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setShortcutsModalOpen: (open: boolean) => void;
   setSearchQuery: (query: string) => void;
   setActiveTag: (tag: string | null) => void;
 
@@ -196,6 +198,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
   sidebarTab: 'files',
   inspectorOpen: false,
   commandPaletteOpen: false,
+  shortcutsModalOpen: false,
   searchQuery: '',
   searchResults: [],
   activeTag: null,
@@ -882,6 +885,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
   setSearchQuery: (searchQuery) => {
     set({
       searchQuery,

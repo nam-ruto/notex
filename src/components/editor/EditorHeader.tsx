@@ -16,6 +16,7 @@ import {
   Loader2,
   AlertTriangle,
   RefreshCw,
+  Keyboard,
 } from 'lucide-react';
 import { useNoteStore } from '../../store/useNoteStore';
 import { getParentPath } from '../../lib/path';
@@ -35,6 +36,7 @@ export function EditorHeader() {
   const saveStatus = useNoteStore((s) => s.saveStatus);
   const externalConflict = useNoteStore((s) => s.externalConflict);
   const reloadActiveNote = useNoteStore((s) => s.reloadActiveNote);
+  const setShortcutsModalOpen = useNoteStore((s) => s.setShortcutsModalOpen);
 
   const notes = useNoteStore((s) => s.notes);
   const activePath = useNoteStore((s) => s.activePath);
@@ -207,6 +209,15 @@ export function EditorHeader() {
             </button>
           </div>
         )}
+
+        <button
+          onClick={() => setShortcutsModalOpen(true)}
+          title="Keyboard shortcuts (Option/Alt + ?)"
+          className="hidden sm:inline-flex rounded-md p-1.5 text-fg-muted hover:bg-bg-hover hover:text-fg cursor-pointer"
+          aria-label="Keyboard shortcuts"
+        >
+          <Keyboard className="h-4 w-4" />
+        </button>
 
         <button
           onClick={() => setTheme(isDark ? 'light' : 'dark')}

@@ -6,6 +6,7 @@ import { EditorHeader } from './components/editor/EditorHeader';
 import { Editor } from './components/editor/Editor';
 import { Inspector } from './components/inspector/Inspector';
 import { CommandPalette } from './components/modals/CommandPalette';
+import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { StatusBar } from './components/layout/StatusBar';
 import { ToastContainer } from './components/layout/ToastContainer';
 
@@ -16,6 +17,8 @@ export function App() {
   const checkExternalChanges = useNoteStore((s) => s.checkExternalChanges);
   const setCommandPaletteOpen = useNoteStore((s) => s.setCommandPaletteOpen);
   const commandPaletteOpen = useNoteStore((s) => s.commandPaletteOpen);
+  const setShortcutsModalOpen = useNoteStore((s) => s.setShortcutsModalOpen);
+  const shortcutsModalOpen = useNoteStore((s) => s.shortcutsModalOpen);
   const setEditorMode = useNoteStore((s) => s.setEditorMode);
   const editorMode = useNoteStore((s) => s.editorMode);
   const setSidebarOpen = useNoteStore((s) => s.setSidebarOpen);
@@ -65,6 +68,27 @@ export function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Option/Alt + ? (or Option/Alt + /) opens Keyboard Shortcuts modal
+      // (Check e.code === 'Slash' because macOS Option+Shift+/ produces '¿')
+      if (
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        (e.key === '?' || e.code === 'Slash')
+      ) {
+        e.preventDefault();
+        setShortcutsModalOpen(!shortcutsModalOpen);
+        return;
+      }
+
+      // Option/Alt + M toggles voice-to-text dictation
+      // (Check e.code === 'KeyM' because macOS Option+M produces 'µ')
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyM') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('notex:toggle-speech'));
+        return;
+      }
+
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
 
@@ -87,9 +111,11 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     commandPaletteOpen,
+    shortcutsModalOpen,
     editorMode,
     sidebarOpen,
     setCommandPaletteOpen,
+    setShortcutsModalOpen,
     setEditorMode,
     setSidebarOpen,
     flushSave,
@@ -123,6 +149,7 @@ export function App() {
       </div>
 
       <CommandPalette />
+      <ShortcutsModal />
       <ToastContainer />
     </div>
   );

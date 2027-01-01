@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Mic, Square } from 'lucide-react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
@@ -17,6 +18,7 @@ import {
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { common, createLowlight } from 'lowlight';
 import { useNoteStore } from '../../store/useNoteStore';
+import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { EditorToolbar } from './EditorToolbar';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { EmptyState } from '../layout/EmptyState';
@@ -36,6 +38,7 @@ export function Editor({ jumpTarget }: EditorProps) {
   const saveAsset = useNoteStore((s) => s.saveAsset);
   const resolveAssetUrl = useNoteStore((s) => s.resolveAssetUrl);
   const selectOrCreateNoteByTitle = useNoteStore((s) => s.selectOrCreateNoteByTitle);
+  const addToast = useNoteStore((s) => s.addToast);
 
   const note = notes.find((n) => n.path === activePath) ?? null;
 
@@ -44,6 +47,8 @@ export function Editor({ jumpTarget }: EditorProps) {
   const lastLoadedBodyRef = useRef<string>('');
   const wasSourceModeRef = useRef<boolean>(false);
   const editorScrollRef = useRef<HTMLDivElement>(null);
+  const sourceTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<ReturnType<typeof useEditor>>(null);
 
   const normalizeBodyCompare = (s: string) => s.replace(/^\r?\n+/, '').replace(/\r\n/g, '\n');
 
@@ -183,6 +188,85 @@ export function Editor({ jumpTarget }: EditorProps) {
     },
   });
 
+  const handleFinalTranscript = useCallback(
+    (transcript: string) => {
+      const cleaned = transcript.trim();
+      if (!cleaned) return;
+
+      if (editorMode === 'rich' && editorRef.current) {
+        const ed = editorRef.current;
+        const { from } = ed.state.selection;
+        const prevChar =
+          from > 0 ? ed.state.doc.textBetween(Math.max(0, from - 1), from, '\n') : '';
+        const needsSpace = prevChar.length > 0 && !/\s/.test(prevChar);
+        const text = needsSpace ? ` ${cleaned}` : cleaned;
+        ed.chain().focus().insertContent({ type: 'text', text }).run();
+        return;
+      }
+
+      if (editorMode === 'source') {
+        const activeNote = useNoteStore
+          .getState()
+          .notes.find((n) => n.path === useNoteStore.getState().activePath);
+        if (!activeNote) return;
+
+        const ta = sourceTextareaRef.current;
+        const raw = activeNote.raw;
+        const start = ta?.selectionStart ?? raw.length;
+        const end = ta?.selectionEnd ?? raw.length;
+        const prevChar = start > 0 ? raw[start - 1] : '';
+        const needsSpace = prevChar.length > 0 && !/\s/.test(prevChar);
+        const inserted = needsSpace ? ` ${cleaned}` : cleaned;
+        const nextRaw = `${raw.slice(0, start)}${inserted}${raw.slice(end)}`;
+        updateActiveRaw(nextRaw);
+
+        requestAnimationFrame(() => {
+          const el = sourceTextareaRef.current;
+          if (el) {
+            const caret = start + inserted.length;
+            el.focus();
+            el.setSelectionRange(caret, caret);
+          }
+        });
+      }
+    },
+    [editorMode, updateActiveRaw],
+  );
+
+  const speech = useSpeechToText({
+    onFinalTranscript: handleFinalTranscript,
+    onError: (msg) => addToast(msg, 'warning'),
+  });
+
+  // Listen for global Option/Alt + M shortcut to toggle voice dictation
+  useEffect(() => {
+    const onToggle = () => {
+      if (!note) return;
+      if (!speech.isSupported) {
+        addToast(
+          'Voice dictation is not supported in this browser. Try Chrome, Edge, or Safari.',
+          'warning',
+        );
+        return;
+      }
+      speech.toggle();
+    };
+    window.addEventListener('notex:toggle-speech', onToggle);
+    return () => window.removeEventListener('notex:toggle-speech', onToggle);
+  }, [note, speech.isSupported, speech.toggle, addToast]);
+
+  // Stop listening when switching notes or toggling Rich/Source mode
+  useEffect(() => {
+    if (speech.isListening) {
+      speech.stop();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.path, editorMode]);
+
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
   // Resolve local ./assets/... image URLs to object URLs inside editor DOM
   useEffect(() => {
     if (!editor || editorMode !== 'rich') return;
@@ -282,12 +366,19 @@ export function Editor({ jumpTarget }: EditorProps) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-bg">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-bg">
       {editorMode === 'rich' && (
         <EditorToolbar
           editor={editor}
           onInsertImage={(file) => void handleImageFile(file)}
           onPromptLink={openLinkPrompt}
+          speech={{
+            isSupported: speech.isSupported,
+            isListening: speech.isListening,
+            language: speech.language,
+            onToggle: speech.toggle,
+            onChangeLanguage: speech.setLanguage,
+          }}
         />
       )}
 
@@ -298,11 +389,29 @@ export function Editor({ jumpTarget }: EditorProps) {
           </div>
         ) : (
           <div className="mx-auto flex h-full w-full max-w-[820px] flex-col px-5 sm:px-10 py-6">
-            <div className="mb-2 flex items-center justify-between text-[11px] text-fg-subtle">
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-fg-subtle">
               <span>Raw Markdown (including YAML frontmatter)</span>
-              <span>Cmd/Ctrl + E to switch back</span>
+              <div className="flex items-center gap-2.5">
+                {speech.isSupported && (
+                  <button
+                    type="button"
+                    onClick={speech.toggle}
+                    title="Toggle voice dictation (Option/Alt + M)"
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                      speech.isListening
+                        ? 'border-danger/40 bg-danger/10 text-danger'
+                        : 'border-border bg-bg-sidebar text-fg-muted hover:text-fg'
+                    }`}
+                  >
+                    <Mic className="h-3 w-3" />
+                    {speech.isListening ? 'Listening…' : 'Dictate'}
+                  </button>
+                )}
+                <span className="hidden sm:inline">Cmd/Ctrl + E to switch back</span>
+              </div>
             </div>
             <textarea
+              ref={sourceTextareaRef}
               value={note.raw}
               onChange={(e) => updateActiveRaw(e.target.value)}
               spellCheck={false}
@@ -312,6 +421,34 @@ export function Editor({ jumpTarget }: EditorProps) {
           </div>
         )}
       </div>
+
+      {/* Live voice dictation floating pill */}
+      {speech.isListening && (
+        <div className="no-print pointer-events-none fixed bottom-10 left-1/2 z-40 -translate-x-1/2 px-4 max-w-[min(560px,92vw)]">
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-danger/30 bg-bg-elevated px-3.5 py-2 text-xs shadow-xl backdrop-blur-sm">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-danger" />
+            </span>
+            <span className="truncate text-fg-muted">
+              {speech.interimText ? (
+                <span className="text-fg">{speech.interimText}</span>
+              ) : (
+                'Listening… speak now'
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={speech.stop}
+              className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger hover:bg-danger/20 cursor-pointer"
+              aria-label="Stop dictation"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              Stop
+            </button>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={linkModalOpen}

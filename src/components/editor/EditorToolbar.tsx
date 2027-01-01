@@ -28,7 +28,11 @@ import {
   Columns3,
   PanelTop,
   Trash2,
+  Mic,
+  MicOff,
+  Check,
 } from 'lucide-react';
+import { SPEECH_LANGUAGES } from '../../hooks/useSpeechToText';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Eraser } from 'lucide-react';
 import { HIGHLIGHT_COLORS } from './ColoredHighlight';
@@ -37,23 +41,34 @@ interface EditorToolbarProps {
   editor: Editor | null;
   onInsertImage: (file: File) => void;
   onPromptLink: () => void;
+  speech: {
+    isSupported: boolean;
+    isListening: boolean;
+    language: string;
+    onToggle: () => void;
+    onChangeLanguage: (code: string) => void;
+  };
 }
 
 export function EditorToolbar({
   editor,
   onInsertImage,
   onPromptLink,
+  speech,
 }: EditorToolbarProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const highlightBtnRef = useRef<HTMLDivElement>(null);
   const highlightMenuRef = useRef<HTMLDivElement>(null);
   const tableBtnRef = useRef<HTMLButtonElement>(null);
   const tableMenuRef = useRef<HTMLDivElement>(null);
+  const micBtnRef = useRef<HTMLDivElement>(null);
+  const micMenuRef = useRef<HTMLDivElement>(null);
 
   const [highlightMenuPos, setHighlightMenuPos] = useState<{ top: number; left: number } | null>(
     null,
   );
   const [tableMenuPos, setTableMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [micMenuPos, setMicMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [tableHover, setTableHover] = useState<{ rows: number; cols: number }>({
     rows: 3,
     cols: 3,
@@ -61,7 +76,7 @@ export function EditorToolbar({
   const [lastHighlightColor, setLastHighlightColor] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!highlightMenuPos && !tableMenuPos) return;
+    if (!highlightMenuPos && !tableMenuPos && !micMenuPos) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -78,16 +93,25 @@ export function EditorToolbar({
       ) {
         setTableMenuPos(null);
       }
+      if (
+        micMenuPos &&
+        !micMenuRef.current?.contains(target) &&
+        !micBtnRef.current?.contains(target)
+      ) {
+        setMicMenuPos(null);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setHighlightMenuPos(null);
         setTableMenuPos(null);
+        setMicMenuPos(null);
       }
     };
     const onResize = () => {
       setHighlightMenuPos(null);
       setTableMenuPos(null);
+      setMicMenuPos(null);
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
@@ -97,7 +121,7 @@ export function EditorToolbar({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
     };
-  }, [highlightMenuPos, tableMenuPos]);
+  }, [highlightMenuPos, tableMenuPos, micMenuPos]);
 
   const editorState = useEditorState({
     editor,
@@ -146,6 +170,7 @@ export function EditorToolbar({
 
   const toggleHighlightMenu = () => {
     setTableMenuPos(null);
+    setMicMenuPos(null);
     if (highlightMenuPos) {
       setHighlightMenuPos(null);
       return;
@@ -158,6 +183,7 @@ export function EditorToolbar({
 
   const toggleTableMenu = () => {
     setHighlightMenuPos(null);
+    setMicMenuPos(null);
     if (tableMenuPos) {
       setTableMenuPos(null);
       return;
@@ -167,6 +193,19 @@ export function EditorToolbar({
     const left = Math.min(rect.left, window.innerWidth - 196);
     setTableHover({ rows: 3, cols: 3 });
     setTableMenuPos({ top: rect.bottom + 6, left: Math.max(8, left) });
+  };
+
+  const toggleMicMenu = () => {
+    setHighlightMenuPos(null);
+    setTableMenuPos(null);
+    if (micMenuPos) {
+      setMicMenuPos(null);
+      return;
+    }
+    const rect = micBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.min(rect.left, window.innerWidth - 210);
+    setMicMenuPos({ top: rect.bottom + 6, left: Math.max(8, left) });
   };
 
   const insertSizedTable = (rows: number, cols: number) => {
@@ -515,6 +554,92 @@ export function EditorToolbar({
       >
         <ImagePlus className="h-3.5 w-3.5" />
       </button>
+
+      <Divider />
+
+      <div ref={micBtnRef} className="flex items-center shrink-0">
+        <button
+          type="button"
+          title={
+            !speech.isSupported
+              ? 'Voice dictation is not supported in this browser (try Chrome, Edge, or Safari)'
+              : speech.isListening
+                ? 'Stop voice dictation (Option/Alt + M)'
+                : 'Start voice dictation (Option/Alt + M)'
+          }
+          onMouseDown={keepFocus}
+          onClick={speech.onToggle}
+          disabled={!speech.isSupported}
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-l-md transition shrink-0 ${
+            !speech.isSupported
+              ? 'opacity-35 cursor-not-allowed text-fg-subtle'
+              : speech.isListening
+                ? 'bg-danger/15 text-danger cursor-pointer animate-pulse'
+                : 'text-fg-muted hover:bg-bg-hover hover:text-fg cursor-pointer'
+          }`}
+          aria-label={speech.isListening ? 'Stop voice dictation' : 'Start voice dictation'}
+        >
+          {speech.isListening ? (
+            <MicOff className="h-3.5 w-3.5" />
+          ) : (
+            <Mic className="h-3.5 w-3.5" />
+          )}
+        </button>
+        {speech.isSupported && (
+          <button
+            type="button"
+            title="Dictation language"
+            onMouseDown={keepFocus}
+            onClick={toggleMicMenu}
+            className={`inline-flex h-7 w-4 items-center justify-center rounded-r-md transition cursor-pointer shrink-0 ${
+              micMenuPos || speech.isListening
+                ? speech.isListening
+                  ? 'bg-danger/15 text-danger'
+                  : 'bg-accent-soft text-accent'
+                : 'text-fg-subtle hover:bg-bg-hover hover:text-fg'
+            }`}
+            aria-label="Dictation language"
+          >
+            <ChevronDown className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+
+      {micMenuPos && (
+        <div
+          ref={micMenuRef}
+          style={{ top: micMenuPos.top, left: micMenuPos.left }}
+          className="fixed z-50 w-52 overflow-hidden rounded-lg border border-border bg-bg-elevated p-1 shadow-xl"
+        >
+          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+            Dictation language
+          </div>
+          <div className="max-h-60 overflow-y-auto">
+            {SPEECH_LANGUAGES.map((lang) => {
+              const selected = speech.language === lang.code;
+              return (
+                <button
+                  key={lang.code || 'default'}
+                  type="button"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    setMicMenuPos(null);
+                    speech.onChangeLanguage(lang.code);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition cursor-pointer ${
+                    selected
+                      ? 'bg-accent-soft text-accent font-medium'
+                      : 'text-fg-muted hover:bg-bg-hover hover:text-fg'
+                  }`}
+                >
+                  <span className="truncate">{lang.label}</span>
+                  {selected && <Check className="h-3 w-3 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <input
         ref={imageInputRef}
