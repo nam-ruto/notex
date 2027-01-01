@@ -264,43 +264,87 @@ body,
 .notex-editor .ProseMirror ul[data-type="taskList"] {
   list-style: none;
   padding-left: 0;
+  margin: 0.45em 0;
 }
 
-.notex-editor .ProseMirror ul[data-type="taskList"] ul[data-type="taskList"] {
-  padding-left: 1.5rem;
-  margin-top: 0.2em;
+.notex-editor .ProseMirror ul[data-type="taskList"] ul[data-type="taskList"],
+.notex-editor .ProseMirror li > ul[data-type="taskList"] {
+  padding-left: 0;
+  margin: 0.2em 0 0;
 }
 
-.notex-editor .ProseMirror ul[data-type="taskList"] li {
+.notex-editor .ProseMirror ul[data-type="taskList"] > li {
   display: flex;
   align-items: flex-start;
   gap: 0.55rem;
-  margin: 0.3em 0;
+  margin: 0.22em 0;
+  list-style: none;
 }
 
-.notex-editor .ProseMirror ul[data-type="taskList"] li > label {
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > label {
   flex: 0 0 auto;
-  margin-top: 0.28em;
-  user-select: none;
-  display: flex;
+  height: 1.7em;
+  display: inline-flex;
   align-items: center;
-}
-
-.notex-editor .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--accent);
+  justify-content: center;
+  user-select: none;
   cursor: pointer;
 }
 
-.notex-editor .ProseMirror ul[data-type="taskList"] li > div {
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > label > input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > label > input[type="checkbox"]:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > label > input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.2 5 8.7 9.5 3.5'/%3E%3C/svg%3E");
+}
+
+.dark .notex-editor .ProseMirror ul[data-type="taskList"] > li > label > input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23111113' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.2 5 8.7 9.5 3.5'/%3E%3C/svg%3E");
+}
+
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > div {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.notex-editor .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div > p {
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > div > p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.notex-editor .ProseMirror ul[data-type="taskList"] > li > div > p + p {
+  margin-top: 0.35em;
+}
+
+.notex-editor .ProseMirror ul[data-type="taskList"] > li[data-checked="true"] > div > p {
   color: var(--fg-subtle);
   text-decoration: line-through;
+}
+
+/* Preserve normal bullets/numbers inside nested regular lists inside tasks */
+.notex-editor .ProseMirror ul[data-type="taskList"] ul:not([data-type="taskList"]) > li,
+.notex-editor .ProseMirror ul[data-type="taskList"] ol > li {
+  display: list-item;
 }
 
 /* Tables */
